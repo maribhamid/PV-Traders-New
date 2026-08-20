@@ -54,7 +54,7 @@ export const Checkout = ({ onProductAdded }) => {
     }
 
     // 1. Construct the WhatsApp Markdown message text
-    let messageText = `*New Order from AURA*\n`;
+    let messageText = `*New Order from PV Traders*\n`;
     messageText += `========================\n\n`;
     messageText += `*Customer Info:*\n`;
     messageText += `• Name: ${formData.name}\n`;

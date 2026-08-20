@@ -105,7 +105,7 @@ export const Home = ({ onProductAdded }) => {
           alt="A calm, warm-toned interior design mockup" 
         />
         <div>
-          <p className="eyebrow">The AURA way</p>
+          <p className="eyebrow">The PV Traders way</p>
           <h2>{siteContent.brandStory.heading}</h2>
           <p>{siteContent.brandStory.text1}</p>
           <p>{siteContent.brandStory.text2}</p>

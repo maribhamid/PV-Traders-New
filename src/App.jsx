@@ -69,10 +69,10 @@ function App() {
       {/* Global Footer */}
       <footer id="journal">
         <div>
-          <div className="brand footer-brand">AURA<span>.</span></div>
+          <div className="brand footer-brand">PV Traders<span>.</span></div>
           <p>Objects with a sense of place.</p>
         </div>
-        <span>© 2026 AURA Home</span>
+        <span>© 2026 PV Traders Home</span>
       </footer>
 
       {/* Toast Notice System */}

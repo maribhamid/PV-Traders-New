@@ -487,7 +487,7 @@ export const INITIAL_CONTENT = {
   },
   brandStory: {
     heading: "Timeless Quality, Thoughtful Detail",
-    text1: "At AURA, we believe a home should be a sanctuary of calm. That is why we collaborate with leading designers to create furniture that balances classic geometries with modern ergonomics.",
+    text1: "At PV Traders, we believe a home should be a sanctuary of calm. That is why we collaborate with leading designers to create furniture that balances classic geometries with modern ergonomics.",
     text2: "Every piece we make is constructed from sustainably harvested timber and premium upholstery. From solid oak coffee tables to heavy-weight bouclé lounge chairs, our products are built to last.",
     image: "https://images.unsplash.com/photo-1586023492125-27b2c045efd7?auto=format&fit=crop&w=800&q=80"
   },
@@ -503,7 +503,7 @@ export const INITIAL_CONTENT = {
       id: "t-2",
       name: "Sophia L.",
       role: "Interior Designer, New York",
-      text: "I have sourced furniture from AURA for multiple clients now. The sectional sofas have the perfect balance of comfort and clean posture. Delivery is always punctual.",
+      text: "I have sourced furniture from PV Traders for multiple clients now. The sectional sofas have the perfect balance of comfort and clean posture. Delivery is always punctual.",
       rating: 5
     },
     {

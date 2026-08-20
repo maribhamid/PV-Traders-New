@@ -30,7 +30,7 @@ export const Navbar = ({ setCartOpen, searchQuery, setSearchQuery }) => {
         <Menu size={21} />
       </button>
 
-      <Link className="brand" to="/">AURA<span>.</span></Link>
+      <Link className="brand" to="/">PV Traders<span>.</span></Link>
 
       <nav className={menuOpen ? 'nav-links is-open' : 'nav-links'}>
         <NavLink 
