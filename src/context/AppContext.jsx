@@ -1,6 +1,15 @@
 import React, { createContext, useState, useEffect } from 'react';
 import { getStorage, setStorage, removeStorage } from '../utils/storage';
 import { INITIAL_PRODUCTS, INITIAL_CONTENT, INITIAL_SALES } from '../utils/seedData';
+import { 
+  collection, 
+  doc, 
+  setDoc, 
+  onSnapshot, 
+  updateDoc, 
+  deleteDoc 
+} from 'firebase/firestore';
+import { db, isFirebaseConfigured } from '../firebase';
 
 // Create all Contexts
 export const ProductContext = createContext();
@@ -24,7 +33,9 @@ export const AppProvider = ({ children }) => {
   });
 
   useEffect(() => {
-    setStorage('furniture_products', products);
+    if (!isFirebaseConfigured) {
+      setStorage('furniture_products', products);
+    }
   }, [products]);
 
   // 2. SALES STATE
@@ -33,8 +44,105 @@ export const AppProvider = ({ children }) => {
   });
 
   useEffect(() => {
-    setStorage('furniture_sales', sales);
+    if (!isFirebaseConfigured) {
+      setStorage('furniture_sales', sales);
+    }
   }, [sales]);
+
+  // 3. WISHLIST STATE (Local to browser client)
+  const [wishlist, setWishlist] = useState(() => {
+    return getStorage('furniture_wishlist', []);
+  });
+
+  useEffect(() => {
+    setStorage('furniture_wishlist', wishlist);
+  }, [wishlist]);
+
+  // 4. CART STATE (Local to browser client)
+  const [cart, setCart] = useState(() => {
+    return getStorage('furniture_cart', []);
+  });
+
+  useEffect(() => {
+    setStorage('furniture_cart', cart);
+  }, [cart]);
+
+  // 5. ORDERS STATE
+  const [orders, setOrders] = useState(() => {
+    return getStorage('furniture_orders', []);
+  });
+
+  useEffect(() => {
+    if (!isFirebaseConfigured) {
+      setStorage('furniture_orders', orders);
+    }
+  }, [orders]);
+
+  // 6. CONTENT EDIT STATE (Homepage dynamic blocks)
+  const [siteContent, setSiteContent] = useState(() => {
+    return getStorage('furniture_site_content', INITIAL_CONTENT);
+  });
+
+  useEffect(() => {
+    if (!isFirebaseConfigured) {
+      setStorage('furniture_site_content', siteContent);
+    }
+  }, [siteContent]);
+
+  // Firebase Real-time Synchronization Listeners
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) return;
+
+    // A. Sync Products
+    const unsubscribeProducts = onSnapshot(collection(db, 'products'), (snapshot) => {
+      if (snapshot.empty) {
+        console.log("Seeding Firestore products collection...");
+        INITIAL_PRODUCTS.forEach((item) => {
+          setDoc(doc(db, 'products', item.id), item);
+        });
+      } else {
+        const loadedProducts = [];
+        snapshot.forEach((d) => loadedProducts.push(d.data()));
+        setProducts(loadedProducts);
+      }
+    });
+
+    // B. Sync Sales configuration
+    const unsubscribeSales = onSnapshot(doc(db, 'settings', 'sales'), (d) => {
+      if (!d.exists()) {
+        console.log("Seeding Firestore sales configuration...");
+        setDoc(doc(db, 'settings', 'sales'), INITIAL_SALES);
+      } else {
+        setSales(d.data());
+      }
+    });
+
+    // C. Sync Site Content configuration
+    const unsubscribeContent = onSnapshot(doc(db, 'settings', 'siteContent'), (d) => {
+      if (!d.exists()) {
+        console.log("Seeding Firestore site content config...");
+        setDoc(doc(db, 'settings', 'siteContent'), INITIAL_CONTENT);
+      } else {
+        setSiteContent(d.data());
+      }
+    });
+
+    // D. Sync Orders
+    const unsubscribeOrders = onSnapshot(collection(db, 'orders'), (snapshot) => {
+      const loadedOrders = [];
+      snapshot.forEach((d) => loadedOrders.push(d.data()));
+      // Sort orders descending by date
+      loadedOrders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      setOrders(loadedOrders);
+    });
+
+    return () => {
+      unsubscribeProducts();
+      unsubscribeSales();
+      unsubscribeContent();
+      unsubscribeOrders();
+    };
+  }, [isFirebaseConfigured]);
 
   // Dynamic helper to compute product prices based on active sales
   const getProductDetails = (product) => {
@@ -63,27 +171,30 @@ export const AppProvider = ({ children }) => {
 
   const activeProducts = products.map(getProductDetails);
 
-  // CRUD for Products
+  // CRUD Actions
   const addProduct = (newProduct) => {
-    setProducts(prev => [newProduct, ...prev]);
+    if (isFirebaseConfigured && db) {
+      setDoc(doc(db, 'products', newProduct.id), newProduct);
+    } else {
+      setProducts(prev => [newProduct, ...prev]);
+    }
   };
 
   const updateProduct = (updatedProduct) => {
-    setProducts(prev => prev.map(p => p.id === updatedProduct.id ? updatedProduct : p));
+    if (isFirebaseConfigured && db) {
+      setDoc(doc(db, 'products', updatedProduct.id), updatedProduct);
+    } else {
+      setProducts(prev => prev.map(p => p.id === updatedProduct.id ? updatedProduct : p));
+    }
   };
 
   const deleteProduct = (productId) => {
-    setProducts(prev => prev.filter(p => p.id !== productId));
+    if (isFirebaseConfigured && db) {
+      deleteDoc(doc(db, 'products', productId));
+    } else {
+      setProducts(prev => prev.filter(p => p.id !== productId));
+    }
   };
-
-  // 3. WISHLIST STATE
-  const [wishlist, setWishlist] = useState(() => {
-    return getStorage('furniture_wishlist', []);
-  });
-
-  useEffect(() => {
-    setStorage('furniture_wishlist', wishlist);
-  }, [wishlist]);
 
   const toggleWishlist = (productId) => {
     setWishlist(prev => {
@@ -95,23 +206,12 @@ export const AppProvider = ({ children }) => {
     });
   };
 
-  // 4. CART STATE
-  const [cart, setCart] = useState(() => {
-    return getStorage('furniture_cart', []);
-  });
-
-  useEffect(() => {
-    setStorage('furniture_cart', cart);
-  }, [cart]);
-
   const addToCart = (product, quantity = 1, color = '') => {
     setCart(prev => {
-      // Find matching item in cart (same product ID and same color selection)
       const existingIndex = prev.findIndex(item => item.product.id === product.id && item.selectedColor === color);
       if (existingIndex > -1) {
         const updated = [...prev];
         const newQty = updated[existingIndex].quantity + quantity;
-        // Limit by stock
         const maxStock = product.stock || 10;
         updated[existingIndex].quantity = Math.min(newQty, maxStock);
         return updated;
@@ -143,11 +243,10 @@ export const AppProvider = ({ children }) => {
     setCart([]);
   };
 
-  // Cart Calculations (Dynamic price calculations using active sales)
+  // Cart Calculations
   const cartSubtotal = cart.reduce((sum, item) => {
     const currentProduct = activeProducts.find(p => p.id === item.product.id) || item.product;
-    const itemPrice = currentProduct.price; // Original price
-    return sum + (itemPrice * item.quantity);
+    return sum + (currentProduct.price * item.quantity);
   }, 0);
 
   const cartTotal = cart.reduce((sum, item) => {
@@ -158,14 +257,13 @@ export const AppProvider = ({ children }) => {
 
   const cartDiscount = cartSubtotal - cartTotal;
 
-  // 5. ADMIN AUTH STATE
+  // Admin Session
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(() => {
     return getStorage('furniture_admin_session', false);
   });
 
   const adminLogin = (email, password) => {
     return new Promise((resolve, reject) => {
-      // Simulate API lag
       setTimeout(() => {
         if (email.toLowerCase() === ADMIN_CREDENTIALS.email.toLowerCase() && password === ADMIN_CREDENTIALS.password) {
           setIsAdminAuthenticated(true);
@@ -183,15 +281,7 @@ export const AppProvider = ({ children }) => {
     removeStorage('furniture_admin_session');
   };
 
-  // 6. ORDERS STATE
-  const [orders, setOrders] = useState(() => {
-    return getStorage('furniture_orders', []);
-  });
-
-  useEffect(() => {
-    setStorage('furniture_orders', orders);
-  }, [orders]);
-
+  // Orders Actions
   const addOrder = (orderData) => {
     const newOrder = {
       id: `ORD-${Math.floor(100000 + Math.random() * 900000)}`,
@@ -199,60 +289,86 @@ export const AppProvider = ({ children }) => {
       createdAt: new Date().toISOString(),
       ...orderData
     };
-    setOrders(prev => [newOrder, ...prev]);
+    if (isFirebaseConfigured && db) {
+      setDoc(doc(db, 'orders', newOrder.id), newOrder);
+    } else {
+      setOrders(prev => [newOrder, ...prev]);
+    }
     return newOrder;
   };
 
   const updateOrderStatus = (orderId, newStatus) => {
-    setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
+    if (isFirebaseConfigured && db) {
+      updateDoc(doc(db, 'orders', orderId), { status: newStatus });
+    } else {
+      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
+    }
   };
 
   const updateOrder = (updatedOrder) => {
-    setOrders(prev => prev.map(o => o.id === updatedOrder.id ? updatedOrder : o));
+    if (isFirebaseConfigured && db) {
+      setDoc(doc(db, 'orders', updatedOrder.id), updatedOrder);
+    } else {
+      setOrders(prev => prev.map(o => o.id === updatedOrder.id ? updatedOrder : o));
+    }
   };
-
-  // 7. CONTENT EDIT STATE (Homepage dynamic blocks)
-  const [siteContent, setSiteContent] = useState(() => {
-    return getStorage('furniture_site_content', INITIAL_CONTENT);
-  });
-
-  useEffect(() => {
-    setStorage('furniture_site_content', siteContent);
-  }, [siteContent]);
 
   const updateSiteContent = (updatedContent) => {
-    setSiteContent(updatedContent);
+    if (isFirebaseConfigured && db) {
+      setDoc(doc(db, 'settings', 'siteContent'), updatedContent);
+    } else {
+      setSiteContent(updatedContent);
+    }
   };
 
-  // 8. DATA IMPORT/EXPORT UTILITY FOR ADMIN
+  const updateSales = (updatedSales) => {
+    if (isFirebaseConfigured && db) {
+      setDoc(doc(db, 'settings', 'sales'), updatedSales);
+    } else {
+      setSales(updatedSales);
+    }
+  };
+
+  // Export/Import State Backups
   const exportAppState = () => {
-    const backup = {
+    return JSON.stringify({
       furniture_products: products,
       furniture_orders: orders,
       furniture_sales: sales,
       furniture_site_content: siteContent,
       furniture_wishlist: wishlist
-    };
-    return JSON.stringify(backup, null, 2);
+    }, null, 2);
   };
 
-  const importAppState = (jsonString) => {
+  const importAppState = async (jsonString) => {
     try {
       const parsed = JSON.parse(jsonString);
-      if (parsed.furniture_products) {
-        setProducts(parsed.furniture_products);
-      }
-      if (parsed.furniture_orders) {
-        setOrders(parsed.furniture_orders);
-      }
-      if (parsed.furniture_sales) {
-        setSales(parsed.furniture_sales);
-      }
-      if (parsed.furniture_site_content) {
-        setSiteContent(parsed.furniture_site_content);
-      }
-      if (parsed.furniture_wishlist) {
-        setWishlist(parsed.furniture_wishlist);
+      if (isFirebaseConfigured && db) {
+        if (parsed.furniture_products) {
+          for (const item of parsed.furniture_products) {
+            await setDoc(doc(db, 'products', item.id), item);
+          }
+        }
+        if (parsed.furniture_orders) {
+          for (const item of parsed.furniture_orders) {
+            await setDoc(doc(db, 'orders', item.id), item);
+          }
+        }
+        if (parsed.furniture_sales) {
+          await setDoc(doc(db, 'settings', 'sales'), parsed.furniture_sales);
+        }
+        if (parsed.furniture_site_content) {
+          await setDoc(doc(db, 'settings', 'siteContent'), parsed.furniture_site_content);
+        }
+        if (parsed.furniture_wishlist) {
+          setWishlist(parsed.furniture_wishlist);
+        }
+      } else {
+        if (parsed.furniture_products) setProducts(parsed.furniture_products);
+        if (parsed.furniture_orders) setOrders(parsed.furniture_orders);
+        if (parsed.furniture_sales) setSales(parsed.furniture_sales);
+        if (parsed.furniture_site_content) setSiteContent(parsed.furniture_site_content);
+        if (parsed.furniture_wishlist) setWishlist(parsed.furniture_wishlist);
       }
       return { success: true };
     } catch (e) {
@@ -263,7 +379,7 @@ export const AppProvider = ({ children }) => {
 
   return (
     <ProductContext.Provider value={{ products: activeProducts, rawProducts: products, addProduct, updateProduct, deleteProduct, getProductDetails }}>
-      <SalesContext.Provider value={{ sales, setSales }}>
+      <SalesContext.Provider value={{ sales, setSales: updateSales }}>
         <CartContext.Provider value={{ cart, addToCart, removeFromCart, updateCartQty, clearCart, cartSubtotal, cartTotal, cartDiscount }}>
           <WishlistContext.Provider value={{ wishlist, toggleWishlist }}>
             <AdminContext.Provider value={{ isAdminAuthenticated, adminLogin, adminLogout, ADMIN_CREDENTIALS }}>
