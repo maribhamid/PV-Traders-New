@@ -91,7 +91,7 @@ export const Checkout = ({ onProductAdded }) => {
 
     // Encode text and create WhatsApp API URL
     // Standard default admin contact number (can be customizable)
-    const adminWhatsAppNumber = '923001234567'; 
+    const adminWhatsAppNumber = '919797987919'; 
     const encodedMessage = encodeURIComponent(messageText);
     const waUrl = `https://api.whatsapp.com/send?phone=${adminWhatsAppNumber}&text=${encodedMessage}`;
 
@@ -195,7 +195,7 @@ export const Checkout = ({ onProductAdded }) => {
                 name="phone" 
                 value={formData.phone} 
                 onChange={handleInputChange} 
-                placeholder="e.g. +92 300 1234567"
+                placeholder="e.g. +91 9797987919"
                 className={formErrors.phone ? 'error' : ''}
               />
               {formErrors.phone && <span style={{ color: 'var(--accent)', fontSize: '11px', marginTop: '5px' }}>{formErrors.phone}</span>}
