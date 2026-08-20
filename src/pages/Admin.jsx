@@ -1,7 +1,8 @@
 import React, { useState, useContext, useMemo } from 'react';
+import { jsPDF } from 'jspdf';
 import { 
   LogOut, PlusCircle, Trash2, Edit, Check, Eye, Package, 
-  TrendingUp, DollarSign, ListOrdered, FileEdit, Percent, Database, Clipboard 
+  TrendingUp, DollarSign, ListOrdered, FileEdit, Percent, Database, Clipboard, LayoutGrid
 } from 'lucide-react';
 import { useAdmin } from '../hooks/useAdmin';
 import { useProducts } from '../hooks/useProducts';
@@ -10,10 +11,179 @@ import { useSiteContent } from '../hooks/useSiteContent';
 import { useSales } from '../hooks/useSales';
 import { ProductContext } from '../context/AppContext';
 
+// Helper to convert image URL to base64 for PDF rendering
+const getBase64Image = (imgUrl) => {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'Anonymous';
+    img.src = imgUrl;
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width || 200;
+      canvas.height = img.height || 200;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      try {
+        const dataURL = canvas.toDataURL('image/jpeg');
+        resolve(dataURL);
+      } catch (e) {
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      resolve(null);
+    };
+  });
+};
+
+const generateInvoicePDF = async (order) => {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const primaryColor = [28, 28, 28];
+  const secondaryColor = [140, 140, 140];
+  const accentColor = [220, 38, 38];
+
+  // Header Logo
+  doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(22);
+  doc.text('PV TRADERS', 20, 25);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(secondaryColor[0], secondaryColor[1], secondaryColor[2]);
+  doc.text('Fine Furniture & Craftsmanship', 20, 30);
+  doc.text('Support: support@pvtraders.com', 20, 34);
+
+  // Invoice Label info
+  doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text('INVOICE', 140, 25);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(`Invoice No: ${order.id}`, 140, 31);
+  doc.text(`Date: ${new Date(order.createdAt).toLocaleDateString()}`, 140, 36);
+  doc.text(`Order Status: ${order.status.toUpperCase()}`, 140, 41);
+
+  // Horizontal line
+  doc.setDrawColor(220, 220, 220);
+  doc.setLineWidth(0.5);
+  doc.line(20, 46, 190, 46);
+
+  // Customer billing info
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.text('BILL TO:', 20, 54);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(`Name: ${order.customer.name}`, 20, 60);
+  doc.text(`Phone: ${order.customer.phone}`, 20, 65);
+  doc.text(`Email: ${order.customer.email}`, 20, 70);
+
+  doc.setFont('helvetica', 'bold');
+  doc.text('Shipping Address:', 110, 54);
+  doc.setFont('helvetica', 'normal');
+  const splitAddress = doc.splitTextToSize(order.customer.address || '', 80);
+  doc.text(splitAddress, 110, 60);
+
+  // Line before items
+  doc.setLineWidth(0.3);
+  doc.line(20, 80, 190, 80);
+
+  // Columns headers
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('Item Description', 50, 86);
+  doc.text('Qty', 125, 86);
+  doc.text('Price', 145, 86);
+  doc.text('Total', 170, 86);
+
+  doc.line(20, 89, 190, 89);
+
+  let y = 97;
+  doc.setFont('helvetica', 'normal');
+
+  for (let i = 0; i < order.items.length; i++) {
+    const item = order.items[i];
+    
+    // Draw preview image if possible
+    let imgDrawn = false;
+    if (item.image) {
+      const base64 = await getBase64Image(item.image);
+      if (base64) {
+        try {
+          doc.addImage(base64, 'JPEG', 20, y - 6, 12, 12);
+          imgDrawn = true;
+        } catch (e) {
+          // ignore error
+        }
+      }
+    }
+    
+    if (!imgDrawn) {
+      doc.setDrawColor(230, 230, 230);
+      doc.setFillColor(250, 250, 250);
+      doc.rect(20, y - 6, 12, 12, 'FD');
+      doc.setDrawColor(220, 220, 220);
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+    doc.text(item.name, 50, y - 1);
+    
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(secondaryColor[0], secondaryColor[1], secondaryColor[2]);
+    doc.text(`Selection: ${item.color || 'Default'}`, 50, y + 4);
+    doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+
+    doc.text(String(item.quantity), 125, y + 1);
+    doc.text(`Rs. ${item.price.toLocaleString()}`, 145, y + 1);
+    doc.text(`Rs. ${(item.price * item.quantity).toLocaleString()}`, 170, y + 1);
+
+    doc.line(20, y + 8, 190, y + 8);
+    y += 18;
+  }
+
+  // Summary total calculation
+  y += 4;
+  doc.setFont('helvetica', 'normal');
+  doc.text('Subtotal:', 130, y);
+  doc.text(`Rs. ${order.subtotal.toLocaleString()}`, 170, y);
+
+  if (order.discount > 0) {
+    y += 6;
+    doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
+    doc.text('Promo Discount:', 130, y);
+    doc.text(`- Rs. ${order.discount.toLocaleString()}`, 170, y);
+    doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+  }
+
+  y += 8;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('Grand Total:', 130, y);
+  doc.text(`Rs. ${order.total.toLocaleString()}`, 170, y);
+
+  y += 20;
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8);
+  doc.setTextColor(secondaryColor[0], secondaryColor[1], secondaryColor[2]);
+  doc.text('This is an official invoice generated by PV Traders.', 20, y);
+
+  doc.save(`invoice_${order.id}.pdf`);
+};
+
 export const Admin = ({ onProductAdded }) => {
   const { isAdminAuthenticated, adminLogin, adminLogout, ADMIN_CREDENTIALS } = useAdmin();
   const { products, addProduct, updateProduct, deleteProduct } = useProducts();
-  const { orders, updateOrderStatus } = useOrders();
+  const { orders, updateOrderStatus, updateOrder } = useOrders();
   const { siteContent, updateSiteContent, exportAppState, importAppState } = useSiteContent();
   const { sales, setSales } = useSales();
   const { rawProducts } = useContext(ProductContext); // Original unmodified prices for forms
@@ -48,6 +218,10 @@ export const Admin = ({ onProductAdded }) => {
 
   // Selected Order Detail Modal State
   const [selectedOrder, setSelectedOrder] = useState(null);
+
+  // Invoice Modal State
+  const [invoiceOrder, setInvoiceOrder] = useState(null);
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
 
   // Content Edit state
   const [contentForm, setContentForm] = useState({ ...siteContent });
@@ -90,11 +264,16 @@ export const Admin = ({ onProductAdded }) => {
       .filter(o => o.status !== 'cancelled')
       .reduce((sum, o) => sum + o.total, 0);
 
+    const successfulOrders = orders.filter(o => o.status === 'delivered').length;
+    const failedOrders = orders.filter(o => o.status === 'cancelled').length;
+
     return {
       revenue,
       totalOrders: orders.length,
       productCount: products.length,
-      activeSalePercent: sales.active ? sales.discountPercentage : 0
+      activeSalePercent: sales.active ? sales.discountPercentage : 0,
+      successfulOrders,
+      failedOrders
     };
   }, [orders, products, sales]);
 
@@ -116,7 +295,10 @@ export const Admin = ({ onProductAdded }) => {
       height: '80 cm',
       depth: '75 cm',
       material: 'Solid Oak Frame, Bouclé',
-      careInstructions: 'Vacuum clean using a soft brush attachment.'
+      careInstructions: 'Vacuum clean using a soft brush attachment.',
+      latest: true,
+      bestSeller: false,
+      onSale: false
     });
     setProductModalOpen(true);
   };
@@ -137,7 +319,10 @@ export const Admin = ({ onProductAdded }) => {
       height: rawProd.dimensions?.height || '',
       depth: rawProd.dimensions?.depth || '',
       material: rawProd.material || '',
-      careInstructions: rawProd.careInstructions || ''
+      careInstructions: rawProd.careInstructions || '',
+      latest: rawProd.latest || false,
+      bestSeller: rawProd.bestSeller || false,
+      onSale: rawProd.onSale || false
     });
     setProductModalOpen(true);
   };
@@ -167,9 +352,9 @@ export const Admin = ({ onProductAdded }) => {
       description: productForm.description,
       images: imagesArray.length > 0 ? imagesArray : ['https://images.unsplash.com/photo-1598300042247-d088f8ab3a91?auto=format&fit=crop&w=800&q=80'],
       featured: currentProduct ? currentProduct.featured : false,
-      latest: currentProduct ? currentProduct.latest : true,
-      bestSeller: currentProduct ? currentProduct.bestSeller : false,
-      onSale: Number(productForm.salePrice) < Number(productForm.price),
+      latest: productForm.latest !== undefined ? !!productForm.latest : true,
+      bestSeller: !!productForm.bestSeller,
+      onSale: !!productForm.onSale,
       salePercentage: Number(productForm.price) > 0 ? Math.round(((Number(productForm.price) - Number(productForm.salePrice)) / Number(productForm.price)) * 100) : 0,
       dimensions: {
         width: productForm.width,
@@ -346,6 +531,9 @@ export const Admin = ({ onProductAdded }) => {
         <button className={`admin-tab-btn ${activeTab === 'products' ? 'active' : ''}`} onClick={() => setActiveTab('products')}>
           <Package size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Products ({products.length})
         </button>
+        <button className={`admin-tab-btn ${activeTab === 'sections' ? 'active' : ''}`} onClick={() => setActiveTab('sections')}>
+          <LayoutGrid size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Sections
+        </button>
         <button className={`admin-tab-btn ${activeTab === 'orders' ? 'active' : ''}`} onClick={() => setActiveTab('orders')}>
           <ListOrdered size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} /> Orders ({orders.length})
         </button>
@@ -395,6 +583,22 @@ export const Admin = ({ onProductAdded }) => {
               <div className="metric-info">
                 <h3>Promo Discount</h3>
                 <strong>{stats.activeSalePercent > 0 ? `${stats.activeSalePercent}% OFF` : 'Inactive'}</strong>
+              </div>
+            </div>
+
+            <div className="metric-card" style={{ borderLeft: '4px solid #10b981' }}>
+              <div className="metric-icon" style={{ color: '#10b981' }}><Check size={22} /></div>
+              <div className="metric-info">
+                <h3>Successful Orders</h3>
+                <strong>{stats.successfulOrders} Delivered</strong>
+              </div>
+            </div>
+
+            <div className="metric-card" style={{ borderLeft: '4px solid #ef4444' }}>
+              <div className="metric-icon" style={{ color: '#ef4444' }}><Trash2 size={22} /></div>
+              <div className="metric-info">
+                <h3>Failed Orders</h3>
+                <strong>{stats.failedOrders} Cancelled</strong>
               </div>
             </div>
           </div>
@@ -514,60 +718,260 @@ export const Admin = ({ onProductAdded }) => {
          TAB PANEL: ORDERS
          ========================================== */}
       {activeTab === 'orders' && (
-        <div>
-          <h2 className="tab-title" style={{ marginBottom: '20px' }}>Placed Customer Orders Ledger</h2>
-          {orders.length === 0 ? (
-            <div className="no-results" style={{ background: 'white', border: '1px solid var(--line)', padding: '50px 20px' }}>
-              No client orders are currently registered in localStorage.
-            </div>
-          ) : (
-            <div className="admin-table-container">
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Order ID</th>
-                    <th>Date</th>
-                    <th>Customer Name</th>
-                    <th>Contact Phone</th>
-                    <th>Items</th>
-                    <th>Total Price</th>
-                    <th>Status Action</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orders.map((order) => (
-                    <tr key={order.id}>
-                      <td><strong>{order.id}</strong></td>
-                      <td>{new Date(order.createdAt).toLocaleDateString()}</td>
-                      <td>{order.customer.name}</td>
-                      <td>{order.customer.phone}</td>
-                      <td>{order.items.reduce((sum, item) => sum + item.quantity, 0)} Items</td>
-                      <td>{formatPrice(order.total)}</td>
-                      <td>
-                        <select 
-                          className="status-select" 
-                          value={order.status}
-                          onChange={(e) => updateOrderStatus(order.id, e.target.value)}
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="processing">Processing</option>
-                          <option value="shipped">Shipped</option>
-                          <option value="delivered">Delivered</option>
-                          <option value="cancelled">Cancelled</option>
-                        </select>
-                      </td>
-                      <td>
-                        <button className="secondary-btn" style={{ padding: '5px 10px', fontSize: '10px' }} onClick={() => setSelectedOrder(order)}>
-                          View details
-                        </button>
-                      </td>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '40px' }}>
+          
+          {/* Section 1: Active Orders */}
+          <div className="content-section-box" style={{ background: 'white', padding: '30px' }}>
+            <h2 className="tab-title" style={{ marginBottom: '15px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Active Orders Ledger</span>
+              <span className="badge" style={{ background: '#f59e0b', color: 'white', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'normal' }}>
+                {orders.filter(o => o.status !== 'delivered' && o.status !== 'cancelled').length} Active
+              </span>
+            </h2>
+            {orders.filter(o => o.status !== 'delivered' && o.status !== 'cancelled').length === 0 ? (
+              <div className="no-results" style={{ padding: '30px 10px' }}>
+                No active orders are currently in queue.
+              </div>
+            ) : (
+              <div className="admin-table-container" style={{ border: 'none' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Order ID</th>
+                      <th>Date</th>
+                      <th>Customer Name</th>
+                      <th>Contact Phone</th>
+                      <th>Items</th>
+                      <th>Total Price</th>
+                      <th>Status Action</th>
+                      <th>Invoice</th>
+                      <th>Details</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody>
+                    {orders.filter(o => o.status !== 'delivered' && o.status !== 'cancelled').map((order) => (
+                      <tr key={order.id}>
+                        <td><strong>{order.id}</strong></td>
+                        <td>{new Date(order.createdAt).toLocaleDateString()}</td>
+                        <td>{order.customer.name}</td>
+                        <td>{order.customer.phone}</td>
+                        <td>{order.items.reduce((sum, item) => sum + item.quantity, 0)} Items</td>
+                        <td>{formatPrice(order.total)}</td>
+                        <td>
+                          <select 
+                            className="status-select" 
+                            value={order.status}
+                            onChange={(e) => updateOrderStatus(order.id, e.target.value)}
+                          >
+                            <option value="pending">Pending</option>
+                            <option value="processing">Processing</option>
+                            <option value="shipped">Shipped</option>
+                            <option value="delivered">Delivered</option>
+                            <option value="cancelled">Cancelled</option>
+                          </select>
+                        </td>
+                        <td>
+                          {['processing', 'shipped', 'delivered'].includes(order.status) ? (
+                            order.invoiceSent ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'center' }}>
+                                <span style={{ color: '#10b981', fontSize: '11px', fontWeight: '600' }}>Invoice Sent ✓</span>
+                                <button 
+                                  className="secondary-btn" 
+                                  style={{ padding: '2px 6px', fontSize: '9px', textTransform: 'none', border: 'none', background: 'transparent', textDecoration: 'underline', cursor: 'pointer' }}
+                                  onClick={() => {
+                                    setInvoiceOrder(order);
+                                    setInvoiceModalOpen(true);
+                                  }}
+                                >
+                                  Resend
+                                </button>
+                              </div>
+                            ) : (
+                              <button 
+                                className="icon-btn" 
+                                style={{ padding: '5px 10px', fontSize: '10px', background: 'var(--ink)', color: 'white' }}
+                                onClick={() => {
+                                  setInvoiceOrder(order);
+                                  setInvoiceModalOpen(true);
+                                }}
+                              >
+                                Send Invoice
+                              </button>
+                            )
+                          ) : (
+                            <span style={{ fontSize: '11px', color: 'var(--muted)' }}>N/A (Pending)</span>
+                          )}
+                        </td>
+                        <td>
+                          <button className="secondary-btn" style={{ padding: '5px 10px', fontSize: '10px' }} onClick={() => setSelectedOrder(order)}>
+                            View details
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Section 2: Successful Orders */}
+          <div className="content-section-box" style={{ background: 'white', padding: '30px' }}>
+            <h2 className="tab-title" style={{ marginBottom: '15px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Successful Orders (Delivered)</span>
+              <span className="badge" style={{ background: '#10b981', color: 'white', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'normal' }}>
+                {orders.filter(o => o.status === 'delivered').length} Successful
+              </span>
+            </h2>
+            {orders.filter(o => o.status === 'delivered').length === 0 ? (
+              <div className="no-results" style={{ padding: '30px 10px' }}>
+                No successful orders are currently in database logs.
+              </div>
+            ) : (
+              <div className="admin-table-container" style={{ border: 'none' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Order ID</th>
+                      <th>Date</th>
+                      <th>Customer Name</th>
+                      <th>Contact Phone</th>
+                      <th>Items</th>
+                      <th>Total Price</th>
+                      <th>Status Action</th>
+                      <th>Invoice</th>
+                      <th>Details</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orders.filter(o => o.status === 'delivered').map((order) => (
+                      <tr key={order.id}>
+                        <td><strong>{order.id}</strong></td>
+                        <td>{new Date(order.createdAt).toLocaleDateString()}</td>
+                        <td>{order.customer.name}</td>
+                        <td>{order.customer.phone}</td>
+                        <td>{order.items.reduce((sum, item) => sum + item.quantity, 0)} Items</td>
+                        <td>{formatPrice(order.total)}</td>
+                        <td>
+                          <select 
+                            className="status-select" 
+                            value={order.status}
+                            onChange={(e) => updateOrderStatus(order.id, e.target.value)}
+                          >
+                            <option value="pending">Pending</option>
+                            <option value="processing">Processing</option>
+                            <option value="shipped">Shipped</option>
+                            <option value="delivered">Delivered</option>
+                            <option value="cancelled">Cancelled</option>
+                          </select>
+                        </td>
+                        <td>
+                          {order.invoiceSent ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'center' }}>
+                              <span style={{ color: '#10b981', fontSize: '11px', fontWeight: '600' }}>Invoice Sent ✓</span>
+                              <button 
+                                className="secondary-btn" 
+                                style={{ padding: '2px 6px', fontSize: '9px', textTransform: 'none', border: 'none', background: 'transparent', textDecoration: 'underline', cursor: 'pointer' }}
+                                onClick={() => {
+                                  setInvoiceOrder(order);
+                                  setInvoiceModalOpen(true);
+                                }}
+                              >
+                                Resend
+                              </button>
+                            </div>
+                          ) : (
+                            <button 
+                              className="icon-btn" 
+                              style={{ padding: '5px 10px', fontSize: '10px', background: 'var(--ink)', color: 'white' }}
+                              onClick={() => {
+                                setInvoiceOrder(order);
+                                setInvoiceModalOpen(true);
+                              }}
+                            >
+                              Send Invoice
+                            </button>
+                          )}
+                        </td>
+                        <td>
+                          <button className="secondary-btn" style={{ padding: '5px 10px', fontSize: '10px' }} onClick={() => setSelectedOrder(order)}>
+                            View details
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Section 3: Failed Orders */}
+          <div className="content-section-box" style={{ background: 'white', padding: '30px' }}>
+            <h2 className="tab-title" style={{ marginBottom: '15px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Failed Orders (Cancelled)</span>
+              <span className="badge" style={{ background: '#ef4444', color: 'white', padding: '4px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'normal' }}>
+                {orders.filter(o => o.status === 'cancelled').length} Failed
+              </span>
+            </h2>
+            {orders.filter(o => o.status === 'cancelled').length === 0 ? (
+              <div className="no-results" style={{ padding: '30px 10px' }}>
+                No cancelled orders are currently in database logs.
+              </div>
+            ) : (
+              <div className="admin-table-container" style={{ border: 'none' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Order ID</th>
+                      <th>Date</th>
+                      <th>Customer Name</th>
+                      <th>Contact Phone</th>
+                      <th>Items</th>
+                      <th>Total Price</th>
+                      <th>Status Action</th>
+                      <th>Invoice</th>
+                      <th>Details</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orders.filter(o => o.status === 'cancelled').map((order) => (
+                      <tr key={order.id}>
+                        <td><strong>{order.id}</strong></td>
+                        <td>{new Date(order.createdAt).toLocaleDateString()}</td>
+                        <td>{order.customer.name}</td>
+                        <td>{order.customer.phone}</td>
+                        <td>{order.items.reduce((sum, item) => sum + item.quantity, 0)} Items</td>
+                        <td>{formatPrice(order.total)}</td>
+                        <td>
+                          <select 
+                            className="status-select" 
+                            value={order.status}
+                            onChange={(e) => updateOrderStatus(order.id, e.target.value)}
+                          >
+                            <option value="pending">Pending</option>
+                            <option value="processing">Processing</option>
+                            <option value="shipped">Shipped</option>
+                            <option value="delivered">Delivered</option>
+                            <option value="cancelled">Cancelled</option>
+                          </select>
+                        </td>
+                        <td>
+                          <span style={{ fontSize: '11px', color: 'var(--muted)' }}>N/A (Cancelled)</span>
+                        </td>
+                        <td>
+                          <button className="secondary-btn" style={{ padding: '5px 10px', fontSize: '10px' }} onClick={() => setSelectedOrder(order)}>
+                            View details
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
         </div>
       )}
 
@@ -796,6 +1200,276 @@ export const Admin = ({ onProductAdded }) => {
       )}
 
       {/* ==========================================
+         TAB PANEL: SECTIONS MANAGEMENT
+         ========================================== */}
+      {activeTab === 'sections' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '40px' }}>
+          
+          {/* Section 1: Latest Arrivals */}
+          <div className="content-section-box" style={{ background: 'white', padding: '30px' }}>
+            <div className="tab-action-row" style={{ borderBottom: '1px solid var(--line)', paddingBottom: '15px', marginBottom: '20px' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: '600' }}>Latest Arrivals Section</h3>
+                <p style={{ margin: '5px 0 0', fontSize: '12px', color: 'var(--muted)' }}>
+                  Products visible under the "Latest Arrivals" carousel on the homepage.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <select 
+                  id="add-latest-select"
+                  className="sort-select"
+                  defaultValue=""
+                  style={{ minWidth: '200px' }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val) {
+                      const prod = rawProducts.find(p => p.id === val);
+                      if (prod) {
+                        updateProduct({ ...prod, latest: true });
+                        if (onProductAdded) onProductAdded(`${prod.name} added to Latest Arrivals`);
+                      }
+                      e.target.value = "";
+                    }
+                  }}
+                >
+                  <option value="" disabled>Add product to Latest...</option>
+                  {rawProducts.filter(p => !p.latest).map(p => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {rawProducts.filter(p => p.latest).length === 0 ? (
+              <div className="no-results" style={{ padding: '30px 10px' }}>
+                No products are currently assigned to the Latest Arrivals section.
+              </div>
+            ) : (
+              <div className="admin-table-container" style={{ border: 'none' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Preview</th>
+                      <th>Product Name</th>
+                      <th>Category</th>
+                      <th>Price</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rawProducts.filter(p => p.latest).map((prod) => (
+                      <tr key={prod.id}>
+                        <td><img src={prod.images[0]} alt="" style={{ width: '36px', height: '36px' }} /></td>
+                        <td>
+                          <strong>{prod.name}</strong>
+                          <span style={{ display: 'block', fontSize: '10px', color: 'var(--muted)' }}>ID: {prod.id}</span>
+                        </td>
+                        <td><span className="prod-cat">{prod.category}</span></td>
+                        <td>{formatPrice(prod.price)}</td>
+                        <td>
+                          <div className="row-actions">
+                            <button className="wish-button" style={{ position: 'static', color: 'var(--ink)' }} onClick={() => openEditProductModal(prod)}>
+                              <Edit size={14} />
+                            </button>
+                            <button 
+                              className="danger-btn" 
+                              style={{ padding: '6px 12px', fontSize: '10px' }}
+                              onClick={() => {
+                                updateProduct({ ...prod, latest: false });
+                                if (onProductAdded) onProductAdded(`${prod.name} removed from Latest Arrivals`);
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Section 2: Best Sellers */}
+          <div className="content-section-box" style={{ background: 'white', padding: '30px' }}>
+            <div className="tab-action-row" style={{ borderBottom: '1px solid var(--line)', paddingBottom: '15px', marginBottom: '20px' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: '600' }}>Best Sellers Section</h3>
+                <p style={{ margin: '5px 0 0', fontSize: '12px', color: 'var(--muted)' }}>
+                  Products visible under the "Best Sellers" carousel on the homepage.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <select 
+                  id="add-bestseller-select"
+                  className="sort-select"
+                  defaultValue=""
+                  style={{ minWidth: '200px' }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val) {
+                      const prod = rawProducts.find(p => p.id === val);
+                      if (prod) {
+                        updateProduct({ ...prod, bestSeller: true });
+                        if (onProductAdded) onProductAdded(`${prod.name} added to Best Sellers`);
+                      }
+                      e.target.value = "";
+                    }
+                  }}
+                >
+                  <option value="" disabled>Add product to Best Sellers...</option>
+                  {rawProducts.filter(p => !p.bestSeller).map(p => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {rawProducts.filter(p => p.bestSeller).length === 0 ? (
+              <div className="no-results" style={{ padding: '30px 10px' }}>
+                No products are currently assigned to the Best Sellers section.
+              </div>
+            ) : (
+              <div className="admin-table-container" style={{ border: 'none' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Preview</th>
+                      <th>Product Name</th>
+                      <th>Category</th>
+                      <th>Price</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rawProducts.filter(p => p.bestSeller).map((prod) => (
+                      <tr key={prod.id}>
+                        <td><img src={prod.images[0]} alt="" style={{ width: '36px', height: '36px' }} /></td>
+                        <td>
+                          <strong>{prod.name}</strong>
+                          <span style={{ display: 'block', fontSize: '10px', color: 'var(--muted)' }}>ID: {prod.id}</span>
+                        </td>
+                        <td><span className="prod-cat">{prod.category}</span></td>
+                        <td>{formatPrice(prod.price)}</td>
+                        <td>
+                          <div className="row-actions">
+                            <button className="wish-button" style={{ position: 'static', color: 'var(--ink)' }} onClick={() => openEditProductModal(prod)}>
+                              <Edit size={14} />
+                            </button>
+                            <button 
+                              className="danger-btn" 
+                              style={{ padding: '6px 12px', fontSize: '10px' }}
+                              onClick={() => {
+                                updateProduct({ ...prod, bestSeller: false });
+                                if (onProductAdded) onProductAdded(`${prod.name} removed from Best Sellers`);
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Section 3: Seasonal Price Drops */}
+          <div className="content-section-box" style={{ background: 'white', padding: '30px' }}>
+            <div className="tab-action-row" style={{ borderBottom: '1px solid var(--line)', paddingBottom: '15px', marginBottom: '20px' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '18px', fontWeight: '600' }}>Seasonal Price Drops Section</h3>
+                <p style={{ margin: '5px 0 0', fontSize: '12px', color: 'var(--muted)' }}>
+                  Products visible under the "Seasonal Price Drops" carousel on the homepage and the "/sale" link.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <select 
+                  id="add-onsale-select"
+                  className="sort-select"
+                  defaultValue=""
+                  style={{ minWidth: '200px' }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val) {
+                      const prod = rawProducts.find(p => p.id === val);
+                      if (prod) {
+                        const updatedSalePrice = prod.salePrice < prod.price ? prod.salePrice : Math.round(prod.price * 0.85);
+                        updateProduct({ ...prod, onSale: true, salePrice: updatedSalePrice });
+                        if (onProductAdded) onProductAdded(`${prod.name} added to Seasonal Price Drops`);
+                      }
+                      e.target.value = "";
+                    }
+                  }}
+                >
+                  <option value="" disabled>Add product to Price Drops...</option>
+                  {rawProducts.filter(p => !p.onSale).map(p => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {rawProducts.filter(p => p.onSale).length === 0 ? (
+              <div className="no-results" style={{ padding: '30px 10px' }}>
+                No products are currently assigned to the Seasonal Price Drops section.
+              </div>
+            ) : (
+              <div className="admin-table-container" style={{ border: 'none' }}>
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Preview</th>
+                      <th>Product Name</th>
+                      <th>Category</th>
+                      <th>Price</th>
+                      <th>Sale Price</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rawProducts.filter(p => p.onSale).map((prod) => (
+                      <tr key={prod.id}>
+                        <td><img src={prod.images[0]} alt="" style={{ width: '36px', height: '36px' }} /></td>
+                        <td>
+                          <strong>{prod.name}</strong>
+                          <span style={{ display: 'block', fontSize: '10px', color: 'var(--muted)' }}>ID: {prod.id}</span>
+                        </td>
+                        <td><span className="prod-cat">{prod.category}</span></td>
+                        <td>{formatPrice(prod.price)}</td>
+                        <td>{formatPrice(prod.salePrice)}</td>
+                        <td>
+                          <div className="row-actions">
+                            <button className="wish-button" style={{ position: 'static', color: 'var(--ink)' }} onClick={() => openEditProductModal(prod)}>
+                              <Edit size={14} />
+                            </button>
+                            <button 
+                              className="danger-btn" 
+                              style={{ padding: '6px 12px', fontSize: '10px' }}
+                              onClick={() => {
+                                updateProduct({ ...prod, onSale: false, salePrice: prod.price });
+                                if (onProductAdded) onProductAdded(`${prod.name} removed from Seasonal Price Drops`);
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+        </div>
+      )}
+
+      {/* ==========================================
          MODAL OVERLAY: PRODUCT SAVE / EDIT FORM
          ========================================== */}
       {productModalOpen && (
@@ -949,6 +1623,39 @@ export const Admin = ({ onProductAdded }) => {
                     placeholder="e.g. Professional upholstery cleaning recommended."
                   />
                 </div>
+
+                <div className="form-group full-width">
+                  <label>Homepage Section Assignments</label>
+                  <div style={{ display: 'flex', gap: '24px', marginTop: '10px', flexWrap: 'wrap' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: '500' }}>
+                      <input 
+                        type="checkbox" 
+                        checked={!!productForm.latest} 
+                        onChange={(e) => setProductForm({ ...productForm, latest: e.target.checked })} 
+                        style={{ width: '16px', height: '16px' }}
+                      />
+                      Latest Arrivals
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: '500' }}>
+                      <input 
+                        type="checkbox" 
+                        checked={!!productForm.bestSeller} 
+                        onChange={(e) => setProductForm({ ...productForm, bestSeller: e.target.checked })} 
+                        style={{ width: '16px', height: '16px' }}
+                      />
+                      Best Sellers
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: '500' }}>
+                      <input 
+                        type="checkbox" 
+                        checked={!!productForm.onSale} 
+                        onChange={(e) => setProductForm({ ...productForm, onSale: e.target.checked })} 
+                        style={{ width: '16px', height: '16px' }}
+                      />
+                      Seasonal Price Drops
+                    </label>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1029,6 +1736,121 @@ export const Admin = ({ onProductAdded }) => {
 
             <div className="modal-footer">
               <button className="secondary-btn" onClick={() => setSelectedOrder(null)}>Close details</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {invoiceModalOpen && invoiceOrder && (
+        <div className="modal-backdrop" onClick={() => setInvoiceModalOpen(false)}>
+          <div className="admin-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '650px' }}>
+            <div className="modal-header">
+              <h2>Invoice Workspace: {invoiceOrder.id}</h2>
+              <button className="icon-button" style={{ fontSize: '20px' }} onClick={() => setInvoiceModalOpen(false)}>×</button>
+            </div>
+
+            <div className="modal-body">
+              <div style={{ background: '#faf9f7', border: '1px solid var(--line)', padding: '24px', borderRadius: '4px', marginBottom: '25px', fontFamily: 'monospace', fontSize: '12px', lineHeight: '1.6' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1.5px solid var(--ink)', paddingBottom: '10px', marginBottom: '15px' }}>
+                  <div>
+                    <strong style={{ fontSize: '16px', letterSpacing: '1px' }}>PV TRADERS</strong>
+                    <div>Fine Furniture & Woodwork</div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <strong>INVOICE PREVIEW</strong>
+                    <div>Order: {invoiceOrder.id}</div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '15px' }}>
+                  <div>
+                    <strong>BILL TO:</strong>
+                    <div>{invoiceOrder.customer.name}</div>
+                    <div>{invoiceOrder.customer.phone}</div>
+                    <div>{invoiceOrder.customer.email}</div>
+                  </div>
+                  <div style={{ textAlign: 'right', maxWidth: '250px' }}>
+                    <strong>SHIPPING ADDRESS:</strong>
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{invoiceOrder.customer.address}</div>
+                  </div>
+                </div>
+
+                <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--line)' }}>
+                      <th style={{ textAlign: 'left', padding: '6px 0' }}>Item Description</th>
+                      <th style={{ textAlign: 'center' }}>Qty</th>
+                      <th style={{ textAlign: 'right' }}>Price</th>
+                      <th style={{ textAlign: 'right' }}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoiceOrder.items.map((item, idx) => (
+                      <tr key={idx} style={{ borderBottom: '1px solid #eee' }}>
+                        <td style={{ padding: '6px 0' }}>
+                          <strong>{item.name}</strong>
+                          <span style={{ display: 'block', fontSize: '10px', color: 'var(--muted)' }}>Selection: {item.color || 'Default'}</span>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>{item.quantity}</td>
+                        <td style={{ textAlign: 'right' }}>{formatPrice(item.price)}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{formatPrice(item.price * item.quantity)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginTop: '15px', gap: '4px' }}>
+                  <div>Subtotal: {formatPrice(invoiceOrder.subtotal)}</div>
+                  {invoiceOrder.discount > 0 && (
+                    <div style={{ color: 'var(--accent)' }}>Promo Discount: -{formatPrice(invoiceOrder.discount)}</div>
+                  )}
+                  <div style={{ borderTop: '1px solid var(--ink)', paddingTop: '6px', marginTop: '4px', fontWeight: 'bold', fontSize: '14px' }}>
+                    Grand Total: {formatPrice(invoiceOrder.total)}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <button 
+                  className="icon-btn" 
+                  style={{ width: '100%', justifyContent: 'center', background: '#1c1c1c', color: 'white', padding: '12px' }}
+                  onClick={() => generateInvoicePDF(invoiceOrder)}
+                >
+                  <Database size={15} style={{ marginRight: '8px' }} /> Download Invoice PDF
+                </button>
+                
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <button 
+                    className="secondary-btn" 
+                    style={{ padding: '12px', borderColor: '#25d366', color: '#128c7e', fontWeight: '600' }}
+                    onClick={() => {
+                      const waText = encodeURIComponent(`Dear *${invoiceOrder.customer.name}*, here is your invoice for Order *${invoiceOrder.id}* from PV Traders.\n\n*Order Details*:\n- Date: ${new Date(invoiceOrder.createdAt).toLocaleDateString()}\n- Total Items: ${invoiceOrder.items.reduce((sum, item) => sum + item.quantity, 0)}\n- Total Amount: *Rs. ${invoiceOrder.total.toLocaleString()}*\n\nThank you for choosing PV Traders!`);
+                      window.open(`https://wa.me/${invoiceOrder.customer.phone.replace(/[^0-9]/g, '')}?text=${waText}`);
+                      updateOrder({ ...invoiceOrder, invoiceSent: true });
+                      setInvoiceModalOpen(false);
+                    }}
+                  >
+                    Send via WhatsApp
+                  </button>
+                  <button 
+                    className="secondary-btn" 
+                    style={{ padding: '12px', borderColor: 'var(--ink)', color: 'var(--ink)', fontWeight: '600' }}
+                    onClick={() => {
+                      const subject = encodeURIComponent(`Invoice for Order ${invoiceOrder.id} - PV Traders`);
+                      const body = encodeURIComponent(`Dear ${invoiceOrder.customer.name},\n\nThank you for shopping with PV Traders.\n\nWe have generated your invoice for Order ID: ${invoiceOrder.id}.\nTotal Amount: Rs. ${invoiceOrder.total.toLocaleString()}\n\nYou can access or receive the detailed invoice PDF via WhatsApp or download it in your portal.\n\nWarm regards,\nPV Traders`);
+                      window.open(`mailto:${invoiceOrder.customer.email}?subject=${subject}&body=${body}`);
+                      updateOrder({ ...invoiceOrder, invoiceSent: true });
+                      setInvoiceModalOpen(false);
+                    }}
+                  >
+                    Send via Email
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              <button className="secondary-btn" onClick={() => setInvoiceModalOpen(false)}>Close Workspace</button>
             </div>
           </div>
         </div>

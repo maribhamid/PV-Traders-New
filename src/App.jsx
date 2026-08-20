@@ -60,6 +60,16 @@ function App() {
               />
             } 
           />
+          <Route 
+            path="/sale" 
+            element={
+              <Shop 
+                searchQuery={searchQuery} 
+                setSearchQuery={setSearchQuery} 
+                onProductAdded={showNotice} 
+              />
+            } 
+          />
           <Route path="/product/:slug" element={<ProductDetail onProductAdded={showNotice} />} />
           <Route path="/checkout" element={<Checkout onProductAdded={showNotice} />} />
           <Route path="/admin" element={<Admin onProductAdded={showNotice} />} />

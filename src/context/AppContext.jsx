@@ -207,6 +207,10 @@ export const AppProvider = ({ children }) => {
     setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
   };
 
+  const updateOrder = (updatedOrder) => {
+    setOrders(prev => prev.map(o => o.id === updatedOrder.id ? updatedOrder : o));
+  };
+
   // 7. CONTENT EDIT STATE (Homepage dynamic blocks)
   const [siteContent, setSiteContent] = useState(() => {
     return getStorage('furniture_site_content', INITIAL_CONTENT);
@@ -263,7 +267,7 @@ export const AppProvider = ({ children }) => {
         <CartContext.Provider value={{ cart, addToCart, removeFromCart, updateCartQty, clearCart, cartSubtotal, cartTotal, cartDiscount }}>
           <WishlistContext.Provider value={{ wishlist, toggleWishlist }}>
             <AdminContext.Provider value={{ isAdminAuthenticated, adminLogin, adminLogout, ADMIN_CREDENTIALS }}>
-              <OrderContext.Provider value={{ orders, addOrder, updateOrderStatus }}>
+              <OrderContext.Provider value={{ orders, addOrder, updateOrderStatus, updateOrder }}>
                 <ContentContext.Provider value={{ siteContent, updateSiteContent, exportAppState, importAppState }}>
                   {children}
                 </ContentContext.Provider>
